@@ -2,7 +2,7 @@ const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1",
   NVIDIA_BASE_URL = OPENROUTER_BASE_URL,
   DEFAULT_SETTINGS = {
     provider: "openrouter",
-    model: "nvidia/nemotron-3-super-120b-a12b:free",
+    model: "openrouter/free",
     baseUrl: OPENROUTER_BASE_URL,
     apiKey: "",
   };
@@ -67,7 +67,9 @@ function cleanSettings(s = {}) {
     ...s,
     provider: "openrouter",
     apiKey: legacy ? "" : cleanApiKey(s.apiKey),
-    model: String(s.model || DEFAULT_SETTINGS.model).trim(),
+    model: String(s.model || DEFAULT_SETTINGS.model).trim() === "nvidia/nemotron-3-super-120b-a12b:free"
+      ? DEFAULT_SETTINGS.model
+      : String(s.model || DEFAULT_SETTINGS.model).trim(),
     baseUrl: OPENROUTER_BASE_URL,
   };
 }
@@ -226,12 +228,8 @@ async function generate(question, pageContext) {
     );
   let endpoint = `${OPENROUTER_BASE_URL}/chat/completions`,
     prompt = `Answer this application-form question in at most 150 words. Use only supplied non-sensitive profile context. Never invent facts. Return only the value to place in this field.\nQuestion: ${question}\nPage: ${String(pageContext || "").slice(0, 1500)}\nProfile:\n${context}`;
-  const fallbackModels = [...new Set([
-    x.settings.model,
-    DEFAULT_SETTINGS.model,
-    "openrouter/free",
-  ])];
-  for (const model of [x.settings.model, "openrouter/free"]) {
+  let lastFailure = "Free AI did not return an answer.";
+  for (const model of [...new Set([x.settings.model, DEFAULT_SETTINGS.model, "nvidia/nemotron-3.5-lightning:free"])]) {
     let r;
     try {
       r = await fetch(endpoint, {
@@ -242,7 +240,6 @@ async function generate(question, pageContext) {
       },
       body: JSON.stringify({
         model,
-        models: model === "openrouter/free" ? undefined : fallbackModels.filter((candidate) => candidate !== model),
         messages: [{ role: "user", content: prompt }],
         temperature: 0.3,
         max_tokens: 1200,
@@ -261,9 +258,11 @@ async function generate(question, pageContext) {
     if (!r.ok || j.error || j.choices?.[0]?.error) {
       const error = j.error || j.choices?.[0]?.error || {};
       if (r.status === 401) throw Error("OpenRouter rejected the API key (401). Check AI settings.");
-      if (r.status === 429 || error.code === 429) {
-        if (model !== "openrouter/free") continue;
-        throw Error("Free AI providers are rate-limited right now. Retry later; direct local fill still works.");
+      if ([404, 429].includes(r.status) || [404, 429].includes(Number(error.code))) {
+        lastFailure = r.status === 404
+          ? "A free model is unavailable."
+          : "Free AI providers are rate-limited right now.";
+        continue;
       }
       throw Error(`OpenRouter error (${r.status}): ${String(error.message || r.statusText).slice(0, 180)}`);
     }
@@ -271,8 +270,9 @@ async function generate(question, pageContext) {
     const answer = typeof content === "string" ? content.trim() :
       Array.isArray(content) ? content.map((part) => part.text || "").join(" ").trim() : "";
     if (answer) return { answer, source: "openrouter", sent_to_ai: true };
+    lastFailure = "A free model returned an empty answer.";
   }
-  throw Error("Free AI returned an empty answer. Retry later or use direct local fill.");
+  throw Error(`${lastFailure} All free fallbacks failed. Retry later or use direct local fill.`);
 }
 function historyItem(item) {
   let clean = (item.items || []).map((x) => ({

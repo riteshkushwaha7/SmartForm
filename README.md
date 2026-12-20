@@ -32,7 +32,7 @@ Job results, preferences, hidden/irrelevant decisions, notes, and application hi
 
 The dashboard also provides local-only identity/password, education/marks, and document vaults. Identity values and passwords are used only for an explicit local fill and are excluded from AI context. Education totals, top-five totals, and percentages are calculated locally. Imported files (resume, certificates, signatures, images, and similar) are retained locally and can be matched to file inputs by their names or tags; browser and website security rules can still reject programmatic file assignment.
 
-AI requests are made directly by the Manifest V3 service worker to `https://openrouter.ai/api/v1/chat/completions` using `Authorization: Bearer <your OpenRouter key>` and the free NVIDIA Nemotron model by default. A `.env` file is not part of the extension runtime. If AI Fill reports a 401, replace the key in **AI settings** with an active OpenRouter API key.
+AI requests are made directly by the Manifest V3 service worker to `https://openrouter.ai/api/v1/chat/completions` using `Authorization: Bearer <your OpenRouter key>` and `openrouter/free` by default. The extension tries another free model if a provider returns 404, 429, or an empty answer. Free availability is outside the extension's control. A `.env` file is not part of the extension runtime. If AI Fill reports a 401, replace the key in **AI settings** with an active OpenRouter API key.
 
 ## Repository contents
 

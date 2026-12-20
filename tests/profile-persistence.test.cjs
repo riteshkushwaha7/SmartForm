@@ -39,7 +39,11 @@ function message(payload) {
     projects: "Compiler, browser",
   });
   const data = await message({ type: "getData" });
-  assert.equal(data.settings.model, "nvidia/nemotron-3-super-120b-a12b:free");
+  assert.equal(data.settings.model, "openrouter/free");
+  saved.settings = { provider: "openrouter", model: "nvidia/nemotron-3-super-120b-a12b:free", apiKey: "test-key" };
+  const migrated = await message({ type: "getData" });
+  assert.equal(migrated.settings.model, "openrouter/free");
+  assert.equal(saved.settings.model, "openrouter/free");
   saved.settings = { provider: "openrouter", model: "google/gemma-4-26b-a4b-it:free", apiKey: "test-key" };
   let calls = 0;
   mockFetch = async (_, options) => {
@@ -56,10 +60,20 @@ function message(payload) {
   calls = 0;
   mockFetch = async () => {
     calls++;
+    return calls === 1
+      ? { ok: false, status: 404, json: async () => ({ error: { code: 404 } }) }
+      : { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: "OK" } }] }) };
+  };
+  const unavailableResult = await message({ type: "generate", question: "Name?", pageContext: "Test form" });
+  assert.equal(unavailableResult.data.answer, "OK");
+  assert.equal(calls, 2);
+  calls = 0;
+  mockFetch = async () => {
+    calls++;
     return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: calls === 1 ? "" : "OK" } }] }) };
   };
   const emptyResult = await message({ type: "generate", question: "Name?", pageContext: "Test form" });
   assert.equal(emptyResult.data.answer, "OK");
   assert.equal(calls, 2);
-  console.log("Profile, model, rate-limit fallback, and empty-response fallback passed.");
+  console.log("Profile, model migration, 404, 429, and empty-response fallbacks passed.");
 })().catch((error) => { console.error(error); process.exitCode = 1; });
