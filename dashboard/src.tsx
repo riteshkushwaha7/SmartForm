@@ -85,7 +85,7 @@ function App() {
           <p>Download the package, extract it, open <code>chrome://extensions</code>, enable Developer Mode, choose <b>Load unpacked</b>, and select the extracted extension folder.</p>
         </S>
         <S id="configuration" title="Configure once, use when needed">
-          <p>Use the extension dashboard to save personal and contact information, education details, preferred usernames and documents. An OpenRouter API key is optional; it is used only when you explicitly request AI Fill for a contextual question. Profile data stays in Chrome extension storage.</p>
+          <p>Personal details and Projects &amp; profiles now save as you edit them. Education and documents can be saved in the extension dashboard. An OpenRouter API key is optional and is used only when you explicitly request AI Fill. The default model is nvidia/nemotron-3-super-120b-a12b:free. Profile data stays in Chrome extension storage.</p>
         </S>
         <S id="screenshots" title="Inside FormPilot AI">
           <div className="gallery">

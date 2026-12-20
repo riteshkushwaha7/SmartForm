@@ -50,6 +50,7 @@ const get = (k) => chrome.storage.local.get(k),
       .replace(/[^a-z0-9 ]/g, " ")
       .replace(/\s+/g, " ")
       .trim();
+let profileWriteQueue = Promise.resolve();
 function cleanApiKey(v) {
   let k = String(v || "").trim();
   if (
@@ -1677,10 +1678,13 @@ chrome.runtime.onMessage.addListener((m, s, reply) => {
       return reply({ url: chrome.runtime.getURL("dashboard.html") });
     if (m.type === "getData") return reply(await dashboardData());
     if (m.type === "saveProfile") {
-      await set({
-        profile: m.profile || {},
-        sensitiveKeys: m.sensitiveKeys || [],
-      });
+      await (profileWriteQueue = profileWriteQueue.catch(() => {}).then(async () => {
+        let x = await data();
+        await set({
+          profile: { ...x.profile, ...(m.profile || {}) },
+          sensitiveKeys: [...new Set([...(x.sensitiveKeys || []), ...(m.sensitiveKeys || [])])],
+        });
+      }));
       return reply({ ok: true });
     }
     if (m.type === "saveEducation") {

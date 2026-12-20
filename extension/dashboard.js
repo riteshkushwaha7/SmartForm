@@ -26,6 +26,39 @@ let state = {
   jobPreferences: {},
   jobSearchMeta: { searched: false, fetchedCount: 0, normalizedCount: 0 },
 };
+let profileSaveTimer;
+let profileSaveQueue = Promise.resolve({ ok: true });
+let changedProfileFields = {};
+const sensitiveProfileKeys = ["aadhaar", "pan", "voter_id", "passport", "password"];
+function saveProfileChanges() {
+  clearTimeout(profileSaveTimer);
+  const changes = changedProfileFields;
+  changedProfileFields = {};
+  if (!Object.keys(changes).length) return profileSaveQueue;
+  profileSaveQueue = profileSaveQueue.then(async () => {
+    try {
+      const result = await bg({
+        type: "saveProfile",
+        profile: changes,
+        sensitiveKeys: sensitiveProfileKeys,
+      });
+      if (!result?.ok) throw new Error(result?.error || "Storage did not confirm the save.");
+      return result;
+    } catch (error) {
+      changedProfileFields = { ...changes, ...changedProfileFields };
+      msg(`Profile could not be saved: ${error.message}`, "error");
+      return { ok: false };
+    }
+  });
+  return profileSaveQueue;
+}
+function recordProfileField(input) {
+  const key = input.dataset.key;
+  state.profile[key] = input.value;
+  changedProfileFields[key] = input.value;
+  clearTimeout(profileSaveTimer);
+  profileSaveTimer = setTimeout(saveProfileChanges, 300);
+}
 const msg = (x, kind = "") =>
     (notice.innerHTML = x ? `<div class="notice ${kind}">${esc(x)}</div>` : ""),
   profileGroups = {
@@ -468,6 +501,7 @@ function privacyPage() {
   return `<div class="card privacy-page"><span>PRIVACY</span><h2>Your application data stays with you</h2><p>Profiles, resumes, job results, saved jobs, hidden jobs, and application history are stored in <code>chrome.storage.local</code> in this browser profile.</p><h3>AI matching is optional</h3><p>When explicitly enabled, only non-sensitive career context is sent to OpenRouter. Passwords, OTPs, Aadhaar, PAN, passport details, identity documents, and private credentials are excluded.</p><h3>You stay in control</h3><p>FormPilot AI may open an external application page and help fill fields after you ask it to. It never submits an application. Always review the employer page and every filled value before manually submitting.</p></div>`;
 }
 function render(page) {
+  if (Object.keys(changedProfileFields).length) saveProfileChanges();
   msg("");
   document
     .querySelectorAll("aside button")
@@ -614,21 +648,16 @@ function bind(page) {
     drawJobs();
     return;
   }
-  if (page === "profile" || page === "identity" || page === "professional")
+  if (page === "profile" || page === "identity" || page === "professional") {
+    app.querySelectorAll("[data-key]").forEach((input) => {
+      input.addEventListener("input", () => recordProfileField(input));
+      input.addEventListener("change", saveProfileChanges);
+    });
     $("#saveProfile").onclick = async () => {
-      app
-        .querySelectorAll("[data-key]")
-        .forEach((e) => (state.profile[e.dataset.key] = e.value));
-      state.sensitiveKeys = [
-        ...new Set(["aadhaar", "pan", "voter_id", "passport", "password"]),
-      ];
-      await bg({
-        type: "saveProfile",
-        profile: state.profile,
-        sensitiveKeys: state.sensitiveKeys,
-      });
-      msg("Saved locally in the extension.");
+      const result = await saveProfileChanges();
+      if (result.ok) msg("Saved locally in the extension.");
     };
+  }
   if (page === "education")
     $("#saveEducation").onclick = async () => {
       app.querySelectorAll("[data-education]").forEach((e) => {
@@ -734,3 +763,6 @@ function clearJobFilters() {
   );
   render(location.hash.slice(1) || "overview");
 })();
+window.addEventListener("pagehide", () => {
+  if (Object.keys(changedProfileFields).length) saveProfileChanges();
+});
