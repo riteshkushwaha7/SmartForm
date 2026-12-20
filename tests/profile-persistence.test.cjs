@@ -5,6 +5,7 @@ const vm = require("node:vm");
 
 const saved = { profile: { first_name: "Ada", projects: "Compiler" } };
 const listeners = [];
+let mockFetch = () => { throw Error("Unexpected network request"); };
 const chrome = {
   storage: {
     local: {
@@ -19,7 +20,7 @@ const chrome = {
 };
 vm.runInNewContext(
   fs.readFileSync(path.join(__dirname, "../extension/background.js"), "utf8"),
-  { chrome, fetch: () => { throw Error("Unexpected network request"); }, setTimeout },
+  { chrome, fetch: (...args) => mockFetch(...args), setTimeout },
 );
 function message(payload) {
   return new Promise((resolve) => {
@@ -39,5 +40,26 @@ function message(payload) {
   });
   const data = await message({ type: "getData" });
   assert.equal(data.settings.model, "nvidia/nemotron-3-super-120b-a12b:free");
-  console.log("Profile updates and default model passed.");
+  saved.settings = { provider: "openrouter", model: "google/gemma-4-26b-a4b-it:free", apiKey: "test-key" };
+  let calls = 0;
+  mockFetch = async (_, options) => {
+    calls++;
+    const body = JSON.parse(options.body);
+    assert.equal(body.max_tokens, 1200);
+    return calls === 1
+      ? { ok: false, status: 429, json: async () => ({ error: { code: 429 } }) }
+      : { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: "OK" } }] }) };
+  };
+  const rateLimitResult = await message({ type: "generate", question: "Name?", pageContext: "Test form" });
+  assert.equal(rateLimitResult.data.answer, "OK");
+  assert.equal(calls, 2);
+  calls = 0;
+  mockFetch = async () => {
+    calls++;
+    return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: calls === 1 ? "" : "OK" } }] }) };
+  };
+  const emptyResult = await message({ type: "generate", question: "Name?", pageContext: "Test form" });
+  assert.equal(emptyResult.data.answer, "OK");
+  assert.equal(calls, 2);
+  console.log("Profile, model, rate-limit fallback, and empty-response fallback passed.");
 })().catch((error) => { console.error(error); process.exitCode = 1; });

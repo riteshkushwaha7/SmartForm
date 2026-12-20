@@ -103,7 +103,6 @@ async function dashboardData() {
     ...x,
     settings: {
       ...x.settings,
-      apiKey: "",
       apiKeyConfigured: Boolean(x.settings.apiKey),
     },
   };
@@ -227,58 +226,53 @@ async function generate(question, pageContext) {
     );
   let endpoint = `${OPENROUTER_BASE_URL}/chat/completions`,
     prompt = `Answer this application-form question in at most 150 words. Use only supplied non-sensitive profile context. Never invent facts. Return only the value to place in this field.\nQuestion: ${question}\nPage: ${String(pageContext || "").slice(0, 1500)}\nProfile:\n${context}`;
-  console.debug("FormPilot AI OpenRouter request", {
-    hasKey: true,
-    keyLength: key.length,
-    endpoint,
-    contextEntries: context.split("\n").length,
-  });
-  let r;
-  try {
-    r = await fetch(endpoint, {
+  const fallbackModels = [...new Set([
+    x.settings.model,
+    DEFAULT_SETTINGS.model,
+    "openrouter/free",
+  ])];
+  for (const model of [x.settings.model, "openrouter/free"]) {
+    let r;
+    try {
+      r = await fetch(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${key}`,
       },
       body: JSON.stringify({
-        model: x.settings.model,
+        model,
+        models: model === "openrouter/free" ? undefined : fallbackModels.filter((candidate) => candidate !== model),
         messages: [{ role: "user", content: prompt }],
         temperature: 0.3,
-        max_tokens: 500,
+        max_tokens: 1200,
         stream: false,
       }),
-    });
-  } catch {
-    throw Error(
-      "Unable to contact OpenRouter. Check your connection and extension permissions.",
-    );
+      });
+    } catch {
+      throw Error("Unable to contact OpenRouter. Check your connection and extension permissions.");
+    }
+    let j;
+    try {
+      j = await r.json();
+    } catch {
+      throw Error("OpenRouter returned an invalid JSON response.");
+    }
+    if (!r.ok || j.error || j.choices?.[0]?.error) {
+      const error = j.error || j.choices?.[0]?.error || {};
+      if (r.status === 401) throw Error("OpenRouter rejected the API key (401). Check AI settings.");
+      if (r.status === 429 || error.code === 429) {
+        if (model !== "openrouter/free") continue;
+        throw Error("Free AI providers are rate-limited right now. Retry later; direct local fill still works.");
+      }
+      throw Error(`OpenRouter error (${r.status}): ${String(error.message || r.statusText).slice(0, 180)}`);
+    }
+    const content = j.choices?.[0]?.message?.content;
+    const answer = typeof content === "string" ? content.trim() :
+      Array.isArray(content) ? content.map((part) => part.text || "").join(" ").trim() : "";
+    if (answer) return { answer, source: "openrouter", sent_to_ai: true };
   }
-  if (!r.ok) {
-    let detail = (await r.text()).slice(0, 180);
-    console.error("FormPilot AI OpenRouter error", {
-      status: r.status,
-      endpoint,
-      detail,
-    });
-    if (r.status === 401)
-      throw Error(
-        "OpenRouter rejected the API key (401). Check AI settings and save a raw active OpenRouter API key.",
-      );
-    throw Error(
-      `OpenRouter endpoint error (${r.status}): ${detail || r.statusText}`,
-    );
-  }
-  let j;
-  try {
-    j = await r.json();
-  } catch {
-    throw Error("OpenRouter returned an invalid JSON response.");
-  }
-  let answer = j.choices?.[0]?.message?.content?.trim();
-  if (!answer)
-    throw Error("OpenRouter returned no usable answer for this field.");
-  return { answer, source: "openrouter", sent_to_ai: true };
+  throw Error("Free AI returned an empty answer. Retry later or use direct local fill.");
 }
 function historyItem(item) {
   let clean = (item.items || []).map((x) => ({

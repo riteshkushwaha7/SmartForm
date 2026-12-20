@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "FormPilot AI — Your intelligent form-filling assistant",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "description": "Privacy-first form filling and multi-source local job tracking. Never submits forms.",
   "action": { "default_popup": "popup.html", "default_title": "FormPilot AI" },
   "background": { "service_worker": "background.js" },
